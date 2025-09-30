@@ -2,48 +2,44 @@ package ru.aston.notificationservice.controller;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.kafka.annotation.KafkaListener;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import ru.aston.notificationservice.dto.OperationType;
+import ru.aston.notificationservice.dto.UserEvent;
+import ru.aston.notificationservice.service.KafkaNotificationService;
 import ru.aston.notificationservice.service.NotificationService;
 
 @RestController
 @RequestMapping("/api/notifications")
 @Validated
+@RequiredArgsConstructor
 public class NotificationController {
 
     private final NotificationService notificationService;
-    private final KafkaTemplate<String, String> kafkaTemplate;
-
-    public NotificationController(NotificationService notificationService, KafkaTemplate<String, String> kafkaTemplate) {
-        this.notificationService = notificationService;
-        this.kafkaTemplate = kafkaTemplate;
-    }
+    private final KafkaNotificationService kafkaNotificationService;
 
     @PostMapping("/send")
     public ResponseEntity<String> sendNotification(
-            @RequestParam @NotBlank @Email String email,
-            @RequestParam @NotBlank String operation
+            @RequestParam @NotBlank OperationType operation,
+            @RequestParam @NotBlank @Email String email
     ) {
-
-        String message = email + ";" + operation.toUpperCase();
-        kafkaTemplate.send("user-actions", email, message);
-
-        return ResponseEntity.ok("Notification request sent to Kafka");
+        UserEvent event = new UserEvent(operation, email);
+        switch (event.operation()) {
+            case CREATE -> notificationService.sendWelcomeEmail(email);
+            case DELETE -> notificationService.sendFarewellEmail(email);
+        }
+        return ResponseEntity.ok("Письмо отправлено: " + event);
     }
 
-    @KafkaListener(topics = "user-actions", groupId = "notification-group")
-    public void listenToKafka(String message) {
-        String[] messageParts = message.split(";");
-        String userEmail = messageParts[0];
-        String action = messageParts[1];
-
-        if ("CREATE".equalsIgnoreCase(action)) {
-            notificationService.sendWelcomeEmail(userEmail);
-        } else if ("DELETE".equalsIgnoreCase(action)) {
-            notificationService.sendFarewellEmail(userEmail);
-        }
+    @PostMapping("/publish")
+    public ResponseEntity<String> publishEvent(
+            @RequestParam @NotBlank OperationType operation,
+            @RequestParam @NotBlank @Email String email
+    ) {
+        UserEvent event = new UserEvent(operation, email);
+        kafkaNotificationService.sendNotification(event);
+        return ResponseEntity.ok("Событие отправлено в Kafka: " + event);
     }
 }

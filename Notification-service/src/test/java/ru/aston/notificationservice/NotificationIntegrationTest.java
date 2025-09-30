@@ -1,60 +1,52 @@
 package ru.aston.notificationservice;
 
-import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.common.serialization.StringDeserializer;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.test.context.EmbeddedKafka;
-import org.springframework.kafka.test.utils.KafkaTestUtils;
-import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.web.server.LocalServerPort;
+import org.springframework.http.ResponseEntity;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import ru.aston.notificationservice.dto.OperationType;
+import ru.aston.notificationservice.dto.UserEvent;
 
-import java.util.HashMap;
-import java.util.Map;
+import static org.assertj.core.api.Assertions.assertThat;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-@SpringBootTest
-@AutoConfigureMockMvc
-@EmbeddedKafka(partitions = 1, topics = {"user-actions"})
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Testcontainers
 class NotificationIntegrationTest {
 
-    @Autowired
-    private MockMvc mockMvc;
+    @LocalServerPort
+    private int port;
 
     @Autowired
-    private KafkaTemplate<String, String> kafkaTemplate;
+    private TestRestTemplate restTemplate;
+
+    @Container
+    static GenericContainer<?> mailhog = new GenericContainer<>("mailhog/mailhog")
+            .withExposedPorts(1025, 8025);
 
     @Test
-    void sendNotification_createUser() throws Exception {
-        String email = "user@example.com";
-        String operation = "CREATE";
+    @DisplayName("Интеграция: отправка письма при вызове API")
+    void sendNotification_createsEmailInMailhog() {
+        String baseUrl = "http://localhost:" + port + "/api/notifications/send";
 
-        mockMvc.perform(post("/api/notifications/send")
-                        .param("email", email)
-                        .param("operation", operation))
-                .andExpect(status().isOk())
-                .andExpect(result -> result.getResponse().getContentAsString().equals("Notification request sent to Kafka"));
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                baseUrl + "?email=user@test.com&operation=CREATE",
+                null,
+                String.class
+        );
 
-        Map<String, Object> consumerProps = new HashMap<>();
-        consumerProps.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, "localhost:9092");
-        consumerProps.put(ConsumerConfig.GROUP_ID_CONFIG, "notification-group");
-        consumerProps.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
-        consumerProps.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(response.getBody()).contains("Письмо отправлено");
 
-        KafkaConsumer<String, String> consumer = new KafkaConsumer<>(consumerProps);
-        consumer.subscribe(java.util.Collections.singletonList("user-actions"));
+        String mailhogUrl = "http://" + mailhog.getHost() + ":" + mailhog.getMappedPort(8025) + "/api/v2/messages";
 
-        ConsumerRecord<String, String> record = KafkaTestUtils.getSingleRecord(consumer, "user-actions");
-
-        String message = record.value();
-        assertTrue(message.contains(email));
-        assertTrue(message.contains(operation));
+        String messagesJson = restTemplate.getForObject(mailhogUrl, String.class);
+        assertThat(messagesJson).contains("user@test.com");
+        assertThat(messagesJson).contains("Аккаунт создан");
     }
 }

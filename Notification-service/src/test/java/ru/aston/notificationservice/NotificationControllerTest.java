@@ -4,17 +4,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
 import static org.mockito.Mockito.*;
 
 import ru.aston.notificationservice.controller.NotificationController;
 import ru.aston.notificationservice.service.NotificationService;
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+@WebMvcTest
 class NotificationControllerTest {
 
     @Mock
@@ -38,10 +42,8 @@ class NotificationControllerTest {
         String email = "user@example.com";
         String operation = "CREATE";
 
-        // Send message to Kafka
         doNothing().when(kafkaTemplate).send(eq("user-actions"), eq(email), eq(email + ";" + operation.toUpperCase()));
 
-        // Perform POST request
         mockMvc.perform(post("/api/notifications/send")
                         .param("email", email)
                         .param("operation", operation)
@@ -49,7 +51,6 @@ class NotificationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string("Notification request sent to Kafka"));
 
-        // Verify Kafka interaction
         verify(kafkaTemplate, times(1)).send(eq("user-actions"), eq(email), eq(email + ";" + operation.toUpperCase()));
     }
 

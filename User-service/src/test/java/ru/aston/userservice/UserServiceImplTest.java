@@ -8,12 +8,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import ru.aston.userservice.dto.UserCreateDto;
-import ru.aston.userservice.dto.UserDto;
-import ru.aston.userservice.dto.UserUpdateDto;
+import ru.aston.userservice.dto.*;
 import ru.aston.userservice.entity.User;
 import ru.aston.userservice.mapper.UserMapper;
 import ru.aston.userservice.repository.UserRepository;
+import ru.aston.userservice.service.UserKafkaProducer;
 import ru.aston.userservice.service.UserServiceImpl;
 
 import java.time.LocalDateTime;
@@ -32,6 +31,9 @@ class UserServiceImplTest {
 
     @Mock
     private UserMapper mapper;
+
+    @Mock
+    private UserKafkaProducer kafkaProducer;
 
     @InjectMocks
     private UserServiceImpl service;
@@ -73,8 +75,8 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("Создание пользователя — успешно")
-    void createUser_Success() {
+    @DisplayName("Создание пользователя — сохраняется в БД и возвращается DTO")
+    void createUser_Success_Persistence() {
         when(repository.existsByEmail(createDto.email())).thenReturn(false);
         when(mapper.toEntity(createDto)).thenReturn(user);
         when(repository.save(user)).thenReturn(user);
@@ -90,14 +92,31 @@ class UserServiceImplTest {
     }
 
     @Test
+    @DisplayName("Создание пользователя — отправляется событие CREATE в Kafka")
+    void createUser_Success_KafkaEvent() {
+        when(repository.existsByEmail(createDto.email())).thenReturn(false);
+        when(mapper.toEntity(createDto)).thenReturn(user);
+        when(repository.save(user)).thenReturn(user);
+        when(mapper.toDto(user)).thenReturn(userDto);
+
+        service.createUser(createDto);
+
+        verify(kafkaProducer).sendUserEvent(
+                argThat((UserEvent event) ->
+                        event.operation() == OperationType.CREATE &&
+                                event.email().equals("lena@example.com"))
+        );
+    }
+
+    @Test
     @DisplayName("Создание пользователя — email уже существует, выбрасывается исключение")
     void createUser_EmailExists_ThrowsException() {
         when(repository.existsByEmail(createDto.email())).thenReturn(true);
 
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> service.createUser(createDto));
 
-        assertEquals("Email уже существует", ex.getMessage());
+        assertEquals("Email уже существует", exception.getMessage());
         verify(repository, never()).save(any());
     }
 
@@ -119,10 +138,10 @@ class UserServiceImplTest {
     void getUserById_NotFound_ThrowsException() {
         when(repository.findById(1L)).thenReturn(Optional.empty());
 
-        EntityNotFoundException ex = assertThrows(EntityNotFoundException.class,
+        EntityNotFoundException exception = assertThrows(EntityNotFoundException.class,
                 () -> service.getUserById(1L));
 
-        assertEquals("Пользователь не найден", ex.getMessage());
+        assertEquals("Пользователь не найден", exception.getMessage());
     }
 
     @Test
@@ -171,15 +190,15 @@ class UserServiceImplTest {
     void updateUser_NotFound_ThrowsException() {
         when(repository.findById(1L)).thenReturn(Optional.empty());
 
-        EntityNotFoundException ex = assertThrows(EntityNotFoundException.class,
+        EntityNotFoundException exception = assertThrows(EntityNotFoundException.class,
                 () -> service.updateUser(1L, updateDto));
 
-        assertEquals("Пользователь не найден", ex.getMessage());
+        assertEquals("Пользователь не найден", exception.getMessage());
     }
 
     @Test
-    @DisplayName("Удаление пользователя — успешно")
-    void deleteUser_Success() {
+    @DisplayName("Удаление пользователя — успешно удаляется из БД")
+    void deleteUser_Success_Persistence() {
         when(repository.existsById(1L)).thenReturn(true);
 
         service.deleteUser(1L);
@@ -189,14 +208,29 @@ class UserServiceImplTest {
     }
 
     @Test
+    @DisplayName("Удаление пользователя — отправляется событие DELETE в Kafka")
+    void deleteUser_Success_KafkaEvent() {
+        when(repository.existsById(1L)).thenReturn(true);
+
+        service.deleteUser(1L);
+
+        verify(kafkaProducer).sendUserEvent(
+                argThat((UserEvent event) ->
+                        event.operation() == OperationType.CREATE &&
+                                event.email().equals("lena@example.com"))
+        );
+
+    }
+
+    @Test
     @DisplayName("Удаление пользователя — пользователь не найден, выбрасывается исключение")
     void deleteUser_NotFound_ThrowsException() {
         when(repository.existsById(1L)).thenReturn(false);
 
-        EntityNotFoundException ex = assertThrows(EntityNotFoundException.class,
+        EntityNotFoundException exception = assertThrows(EntityNotFoundException.class,
                 () -> service.deleteUser(1L));
 
-        assertEquals("Пользователь не найден", ex.getMessage());
+        assertEquals("Пользователь не найден", exception.getMessage());
         verify(repository, never()).deleteById(any());
     }
 }
