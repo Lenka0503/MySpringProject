@@ -1,0 +1,4 @@
+spring:
+  mail:
+    host: mailhog
+    port: 1025

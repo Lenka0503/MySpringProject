@@ -1,0 +1,52 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: notification-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+    consumer:
+      group-id: ${SPRING_KAFKA_CONSUMER_GROUP_ID:notification-group}
+      auto-offset-reset: ${SPRING_KAFKA_CONSUMER_AUTO_OFFSET_RESET:earliest}
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring:
+          json:
+            trusted:
+              packages: ${SPRING_JSON_TRUSTED_PACKAGES:ru.aston.notificationservice.dto}
+            value:
+              default:
+                type: ${SPRING_JSON_VALUE_DEFAULT_TYPE:ru.aston.notificationservice.dto.UserEvent}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+
+kafka:
+  topic:
+    user-actions: ${KAFKA_TOPIC_USER_ACTIONS:user-actions}
+
+mail:
+  host: ${SPRING_MAIL_HOST:mailhog}
+  port: ${SPRING_MAIL_PORT:1025}
+  username: ${SPRING_MAIL_USERNAME:}
+  password: ${SPRING_MAIL_PASSWORD:}
+  protocol: ${SPRING_MAIL_PROTOCOL:smtp}
+  properties:
+    mail:
+      smtp:
+        auth: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH:false}
+        starttls:
+          enable: ${SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE:false}
+  from: ${MAIL_FROM:notification@myspringproject.local}
+
+logging:
+  level:
+    org.springframework.kafka: INFO
+    org.springframework.mail: DEBUG
+
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: http://discovery-server:8761/eureka/
